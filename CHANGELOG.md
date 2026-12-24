@@ -5,6 +5,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- **Diagram fallback rebuilt** (plotting-agent, #40, #41) — `render_diagram.py` places nodes on a grid (`col`, `row`, `colspan`, `rowspan`), routes arrows horizontally and vertically between named sides (`"from": "sealer.right"`) with spread ports, Z routes and loop-backs, puts edge labels in gutters wrapped to the gutter width, and measures all text against its box. It exits 1 without saving when text would leave its box or an arrow would cross a box or label. The default style is now black on white (thin outline, sans-serif, bold `title` over grey `detail`, black open-head arrows, at most one `"accent": true` node); the per-kind tints are opt-in via `"style": "palette"`. **Breaking:** nodes need `col`/`row`; the old `x`/`y`/`w`/`h` coordinates are rejected with a clear error. `diagram-patterns.md` now carries the style convention, a worked spec (`example-diagram.json`/`.png`) and anti-patterns for multiple accents, meaningless tints and diagonal arrows.
+
+### Added
+
+- **Diagram layout checks in `figure_lint.py`** (#42) — `render_diagram.py` writes `<figure>.layout.json` (pixel boxes of every box, text item and arrow segment); when present the lint reports `text-overflows-box`, `arrow-crosses-box`, `arrow-crosses-text`, `labels-overlap`, `label-overlaps-box` (ERROR), `diagonal-arrow`, `text-too-small` (under 6 pt at the width `--paper` or `include_width_in` gives), `multiple-accents` (WARN). Each finding names the two items involved.
+
+- **Figure inspection step** (plotting-agent, #43) — required look-at-the-render step on the matplotlib fallback path with a checklist in `references/figure-inspection.md`, at most three rounds, recorded in `figures/inspection.json`. `figure_lint.py` raises `not-inspected` for a figure with no entry or `"inspected": false`, and `inspection-rounds-exceeded` past three rounds. `paper-orchestra` Step 2 notes that figures are not done until viewed.
+
+- **Tests** — `test_figure_lint.py` grows to 42 tests (one clean layout and one fixture per code, inspection cases); new `test_render_diagram.py` (13 tests, needs matplotlib).
+
+### Added
+
+- **`pdf_preflight.py`** (paper-orchestra) — measures the compiled PDF: main-body pages against the venue limit (read from `conference_guidelines.md` or `--page-limit`), undefined references and citations, and overfull hboxes. Exits 1 on failure. Runs in Step 6 and after every compile in content refinement, where failures become weaknesses for the next revision and hold off the plateau/target-met halts.
+
+- **Retraction check** (literature-review-agent) — `openalex_client.py` keeps `is_retracted`, `crossref_client.py` keeps retraction/withdrawal/removal notices from `updated-by`, and `cross_verify.py` flags retracted citations (`retracted`, `retracted_count`) independently of the confidence tier.
+
+- **`cross_verify.py` no longer verifies citations without a real match** — a DOI missing from Crossref was counted as found, hiding fabricated citations and skipping the title search and its retraction data. It now falls through to title search, which must score `>= 90` (was `> 70`, a bar invented titles often clear), and a DOI must resolve to a fitting title. arXiv papers found in neither index are confirmed live in Semantic Scholar by arXiv id and title; an arXiv DOI against the published DOI is no longer a conflict.
+
+- **Evidence gates for `claim-evidence-audit`** (#30-#37): `log_provenance.py` (log sections pinned to source files by sha256), `metric_sanity.py` (Wilson intervals, label balance, trivial-baseline line), `redaction_scan.py`, `\jscore{}` skip in `numeric_consistency.py`, `references/fresh-check.md`, offline/non-paper citation fallback, `paper-orchestra/references/profiles.md` (short-report, audit-report), and `evidence_source: summary` handling in `agent-research-aggregator`.
+
+- **`skills/claim-evidence-audit/`** — optional claim-level audit gate after Step 5 (content refinement) and before final output. Deterministic, stdlib-only scripts: `extract_claims.py` (candidate claims with section and line), `build_evidence_map.py` (map claims to experimental-log numbers/table rows, figures, tables, and citation keys present in the verified `.bib`; flags unmapped claims), `numeric_consistency.py` (paper numbers vs log, handling `%`, decimals, thousands separators, and rounding), `validate_schema.py`, `coverage_gate.py` (default threshold 80%), `audit_report.py`. An opt-in pass lets the host agent fetch cited sources and record supported / partially_supported / not_supported / cannot_verify verdicts with locators (`references/citation-audit.md`). Ships 40 stdlib-only tests with fixtures.
+
+---
+
 ## [v0.3.0] — 2026-09-21
 
 Four new deterministic gates and a rhetorical reference layer for the drafting
