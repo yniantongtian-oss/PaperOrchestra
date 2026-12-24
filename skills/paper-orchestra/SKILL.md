@@ -1,6 +1,6 @@
 ---
 name: paper-orchestra
-description: Orchestrate the full PaperOrchestra (Song et al., 2026, arXiv:2604.05018) five-agent pipeline to turn unstructured research materials (idea, experimental log, LaTeX template, conference guidelines, optional figures) into a submission-ready LaTeX manuscript and compiled PDF. TRIGGER when the user asks to "write a paper from my experiments", "turn this idea and these results into a paper", "generate a conference submission", "run paper-orchestra on X", or otherwise wants the end-to-end paper-writing pipeline. Coordinates the outline-agent, plotting-agent, literature-review-agent, section-writing-agent, and content-refinement-agent skills.
+description: Orchestrate the full PaperOrchestra (Song et al., 2026, arXiv:2604.05018) five-agent pipeline to turn unstructured research materials (idea, experimental log, LaTeX template, conference guidelines, optional figures) into a submission-ready LaTeX manuscript and compiled PDF. TRIGGER when the user asks to "write a paper from my experiments", "turn this idea and these results into a paper", "generate a conference submission", "run paper-orchestra on X", or otherwise wants the end-to-end paper-writing pipeline. Coordinates the outline-agent, plotting-agent, literature-review-agent, section-writing-agent, and content-refinement-agent skills (plus the optional claim-evidence-audit gate).
 data_access_level: raw
 ---
 
@@ -36,6 +36,12 @@ The workspace MUST contain:
 `scripts/init_workspace.py` will scaffold this layout. `scripts/validate_inputs.py`
 will check it before the pipeline runs.
 
+## Profiles
+
+Default is a full conference paper. For short internal reports or evaluation/negative-result reports, see
+`references/profiles.md` (`short-report`, `audit-report`): it lists which steps may be skipped, the floor that
+may not, and the `\jscore{}` convention for author-judgement scores.
+
 ## Pipeline (read `references/pipeline.md` for the full diagram)
 
 ```
@@ -47,6 +53,7 @@ Step 3: Lit Review   ─┘                                           (~20-30 ca
 
 Step 4: Section Writing  ──▶  drafts/paper.tex                    (1 LLM call)
 Step 5: Content Refine   ──▶  final/paper.tex + final/paper.pdf   (~5-7 calls, ~3 iters)
+[opt] Claim-Evidence Audit ──▶  claim_audit/*                     (0 core calls)
 ```
 
 Step 2 and Step 3 are independent and **MUST run in parallel** when your host
@@ -134,6 +141,8 @@ concurrent calls; Cursor's parallel agents; Antigravity's worker pool), spawn
 - Sub-task A: load `skills/plotting-agent/SKILL.md`, execute the plotting plan,
   produce `workspace/figures/<figure_id>.png` for every entry, plus
   `workspace/figures/captions.json`.
+  Figures are not done until each one has been viewed and recorded in
+  `workspace/figures/inspection.json`.
 - Sub-task B: load `skills/literature-review-agent/SKILL.md`, execute the
   research strategy, produce `workspace/drafts/intro_relwork.tex` and
   `workspace/refs.bib`.
@@ -222,11 +231,47 @@ best snapshot):
 
 The accepted snapshot is copied to `workspace/final/paper.tex`.
 
+### 5.5. Claim-Evidence Audit (OPTIONAL gate — after Step 5, before final output)
+
+Skipped unless the user asks for claim verification or the venue is strict about
+unsupported claims. Load `skills/claim-evidence-audit/SKILL.md` and follow it
+against `workspace/final/paper.tex`. It extracts claims with section/line,
+maps them to evidence in `experimental_log.md`, figures, and the verified
+`refs.bib`, checks paper numbers against the log, and enforces a coverage
+threshold (default 80%); an opt-in pass judges whether cited sources really
+support cited-fact claims. Outputs go to `workspace/claim_audit/`.
+
+Safety rule (same as Step 5): never game the evaluator or invent evidence.
+Unsupported claims are softened or removed; support is never fabricated. If the
+audit changes the paper, re-compile in Step 6.
+
 ### 6. Compile and finalize
 
 ```bash
-cd workspace/final && latexmk -pdf paper.tex
+(cd workspace/final && latexmk -pdf -interaction=nonstopmode paper.tex)
+
+python skills/paper-orchestra/scripts/pdf_preflight.py \
+    --pdf        workspace/final/paper.pdf \
+    --guidelines workspace/inputs/conference_guidelines.md \
+    --json       workspace/final/preflight.json
 ```
+
+`pdf_preflight.py` measures the finished PDF: main-body pages against the venue
+limit, undefined references and citations, and overfull hboxes.
+
+- **Exit 0** — continue. If `page-limit` is `SKIP`, the guidelines gave no
+  readable limit: rerun with `--page-limit N` if the venue has one. Check the
+  `limit from:` line; if it quotes the wrong sentence, pass `--page-limit` too.
+- **Exit 1** — fix before finalizing. Pass each failed check's `details` and
+  `fix` to the Refinement Agent prompt (`content-refinement-agent` Step 3) as
+  the only weaknesses to address, rerun the Step 4 gates, recompile and rerun
+  the preflight. After two attempts, stop and report what still fails; never
+  present the PDF as submission-ready.
+- **Exit 2** — the PDF or log is missing or stale. Fix the compile first. For a
+  PDF not built by LaTeX (`build_pdf.py`), pass `--no-log`.
+
+If the venue does not count a section that precedes the references (e.g. an
+ethics statement), add `--end-heading "Ethics Statement"`.
 
 Then write `workspace/provenance.json` capturing input file hashes, outline
 hash, refs hash, figure hashes, and final tex/pdf hashes (helper:
@@ -235,7 +280,8 @@ otherwise the host agent computes hashes inline).
 
 Report to the user: the path to `workspace/final/paper.pdf`, a brief summary of
 which sections were drafted, citation count, refinement iterations completed,
-and any gates that failed mid-pipeline.
+the preflight result (pages vs limit, anything failed or skipped), and any gates
+that failed mid-pipeline.
 
 ## Workspace layout
 
@@ -262,9 +308,14 @@ workspace/
 │   ├── iter1/
 │   ├── iter2/
 │   └── iter3/
+├── claim_audit/                     # optional claim-evidence-audit output
+│   ├── claims.json
+│   ├── claim_evidence_map.json / .md
+│   └── audit_report.md
 ├── final/                           # accepted snapshot + compiled PDF
 │   ├── paper.tex
-│   └── paper.pdf
+│   ├── paper.pdf
+│   └── preflight.json               # Step 6 PDF preflight report
 └── provenance.json                  # input/output hashes for reproducibility
 ```
 
@@ -298,5 +349,7 @@ Code, Cursor, Antigravity, Cline, Aider, OpenCode).
 - `scripts/validate_inputs.py` — verify (I, E, T, G) before running
 - `scripts/anti_leakage_check.py` — grep draft for leaked author names/emails/affils
 - `scripts/claim_evidence_gate.py` — **NEW** WARN gate: verify numeric claims in draft are grounded in experimental_log.md
+- `scripts/pdf_preflight.py` — **NEW** check the compiled PDF: body pages vs limit, undefined refs/citations, overfull hboxes
 - `scripts/diff_outlines.py` — **NEW** diff original vs reconciled outline; writes reconciliation_summary.md
+- `skills/claim-evidence-audit/SKILL.md` — **NEW** optional claim-level audit gate (after Step 5)
 - `skills/shared/research_brief_template.md` — **NEW** schema for workspace/research_brief.md (accumulated cross-agent context)

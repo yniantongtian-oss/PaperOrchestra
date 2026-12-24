@@ -11,7 +11,7 @@
 #      - .cursor/skills/    (Cursor)
 #      - .windsurf/skills/  (Windsurf)
 #      - .agents/skills/    (Antigravity / generic agents)
-#   3. Symlinks all 9 skills globally into:
+#   3. Symlinks all skills globally into:
 #      - ~/.claude/skills/               (Claude Code, global)
 #      - ~/.agents/skills/               (OpenClaw + generic agents)
 #      - ~/.codex/skills/                (Codex)
@@ -30,6 +30,8 @@ install_skills() {
   local label="$2"
   mkdir -p "$target_dir"
   for skill in "$SKILLS_DIR"/*/; do
+    # skills/shared contains reusable references, not an installable skill.
+    [ -f "${skill}SKILL.md" ] || continue
     local skill_name link_path
     skill_name="$(basename "$skill")"
     link_path="$target_dir/$skill_name"
@@ -95,6 +97,7 @@ set_env_var() {
 set_env_var "SEMANTIC_SCHOLAR_API_KEY" "Semantic Scholar API key (SEMANTIC_SCHOLAR_API_KEY)"
 set_env_var "EXA_API_KEY"              "Exa API key (EXA_API_KEY)"
 set_env_var "TAVILY_API_KEY"           "Tavily API key (TAVILY_API_KEY)"
+set_env_var "SERPLY_API_KEY"           "Serply API key (SERPLY_API_KEY)"
 set_env_var "PAPERBANANA_PATH"         "Path to PaperBanana executable (PAPERBANANA_PATH)"
 
 # ── Step 1c: ~/.paperorchestra/config ─────────────────────────
@@ -111,6 +114,7 @@ cat > "$GLOBAL_CONFIG" <<EOF
 SEMANTIC_SCHOLAR_API_KEY=$(read_env_val SEMANTIC_SCHOLAR_API_KEY)
 EXA_API_KEY=$(read_env_val EXA_API_KEY)
 TAVILY_API_KEY=$(read_env_val TAVILY_API_KEY)
+SERPLY_API_KEY=$(read_env_val SERPLY_API_KEY)
 PAPERBANANA_PATH=$(read_env_val PAPERBANANA_PATH)
 PAPERORCHESTRA_REPO=$SCRIPT_DIR
 EOF
@@ -129,7 +133,7 @@ for agent_dir in "${AGENT_DIRS[@]}"; do
   install_skills "$SCRIPT_DIR/$agent_dir" "$agent_dir/"
 done
 
-# ── Step 3: Install all 9 skills globally ─────────────────────
+# ── Step 3: Install all skills globally ─────────────────────
 # OpenClaw discovers skills from ~/.agents/skills/ (per docs.openclaw.ai/skills);
 # that path also covers OpenCode, Factory Droid, and any AGENTS.md-aware agent.
 install_skills "$HOME/.claude/skills"              "~/.claude/skills/ (Claude Code, global)"
@@ -138,7 +142,11 @@ install_skills "$HOME/.codex/skills"               "~/.codex/skills/ (Codex)"
 install_skills "$HOME/.gemini/antigravity/skills"  "~/.gemini/antigravity/skills/ (Gemini)"
 
 # ── Step 4: Summary ──────────────────────────────────────────
-SKILL_COUNT=$(ls -d "$SKILLS_DIR"/*/ 2>/dev/null | wc -l | tr -d ' ')
+SKILL_COUNT=0
+for skill in "$SKILLS_DIR"/*/; do
+  [ -f "${skill}SKILL.md" ] || continue
+  SKILL_COUNT=$((SKILL_COUNT + 1))
+done
 
 echo ""
 echo "───────────────────────────────────────────────────"
@@ -146,6 +154,7 @@ echo " Setup complete!"
 echo ""
 echo " Skills installed: $SKILL_COUNT"
 echo "   • agent-research-aggregator"
+echo "   • claim-evidence-audit"
 echo "   • content-refinement-agent"
 echo "   • literature-review-agent"
 echo "   • outline-agent"
@@ -161,6 +170,7 @@ echo " Environment variables (set in .env):"
 echo "   SEMANTIC_SCHOLAR_API_KEY  → paper search and metadata"
 echo "   EXA_API_KEY               → web search for related work (Exa)"
 echo "   TAVILY_API_KEY            → web search for related work (Tavily)"
+echo "   SERPLY_API_KEY            → web search for related work (Serply)"
 echo "   PAPERBANANA_PATH          → path to PaperBanana executable"
 echo ""
 echo " Bootstrap files:"

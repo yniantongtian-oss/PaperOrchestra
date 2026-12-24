@@ -5,6 +5,8 @@ Antigravity, Cline, Aider, OpenCode, etc. which can run the
 [**PaperOrchestra**](https://arxiv.org/pdf/2604.05018) multi-agent pipeline for
 turning unstructured research materials into a submission-ready LaTeX paper.
 
+This repo was made before the code was open-sourced for this paper. Now it is open-sourced at: [https://github.com/google-research/paper-orchestra](https://github.com/google-research/paper-orchestra)
+
 > Song, Y., Song, Y., Pfister, T., Yoon, J.
 > *PaperOrchestra: A Multi-Agent Framework for Automated AI Research Paper Writing.*
 > arXiv:2604.05018, 2026. <https://arxiv.org/pdf/2604.05018>
@@ -48,7 +50,7 @@ Each skill is:
 Everything else (LLM reasoning, web search, Semantic Scholar lookups, LaTeX compilation) is **delegated to the host agent** by instruction. See [`skills/paper-orchestra/references/host-integration.md`](skills/paper-orchestra/references/host-integration.md) for per-host invocation (Claude Code, Cursor, Antigravity, Cline, Aider).
 
 
-## The seven skills
+## Core skills
 
 | Skill | Paper step | # LLM calls | Role |
 |---|---|---|---|
@@ -60,6 +62,7 @@ Everything else (LLM reasoning, web search, Semantic Scholar lookups, LaTeX comp
 | `content-refinement-agent` | Step 5 | ~5–7 | Simulated peer review; accept/revert per strict halt rules; safety constraints prevent gaming the evaluator. |
 | `paper-writing-bench` | §3 | — | Reverse-engineer raw materials (Sparse/Dense idea, experimental log) from an existing paper to build benchmark cases. |
 | `paper-autoraters` | App. F.3 | — | Run the paper's own autoraters: Citation F1 (P0/P1), LitReview quality (6-axis), SxS paper quality, SxS litreview quality. |
+| `claim-evidence-audit` *(optional)* | after Step 5 | 0 core; host reasoning for review + opt-in citation pass | Claim-level audit: extract claims with section/line, map each to log numbers, figures, or verified citations, check paper numbers against the log, enforce a coverage threshold, and (opt-in) judge cited sources as supported / partially_supported / not_supported / cannot_verify. |
 
 Steps 2 and 3 run in parallel (see `skills/paper-orchestra/references/pipeline.md`).
 
@@ -242,7 +245,7 @@ Then symlink the skills you want into your host's skill directory:
 mkdir -p ~/.claude/skills
 for s in paper-orchestra outline-agent plotting-agent literature-review-agent \
          section-writing-agent content-refinement-agent paper-writing-bench \
-         paper-autoraters agent-research-aggregator; do
+         paper-autoraters agent-research-aggregator claim-evidence-audit; do
   ln -sf ~/paper-orchestra/skills/$s ~/.claude/skills/$s
 done
 
@@ -250,7 +253,7 @@ done
 mkdir -p ~/.all-skills
 for s in paper-orchestra outline-agent plotting-agent literature-review-agent \
          section-writing-agent content-refinement-agent paper-writing-bench \
-         paper-autoraters agent-research-aggregator; do
+         paper-autoraters agent-research-aggregator claim-evidence-audit; do
   ln -sf ~/paper-orchestra/skills/$s ~/.all-skills/$s
 done
 ```
